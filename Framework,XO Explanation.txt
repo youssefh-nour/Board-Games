@@ -1,0 +1,7 @@
+Framework,XO Explanation
+
+Framework
+First is the (bgf) framework and it is responsible for dividing responsibilities across cohesive components composed together to run a board game cleanly:(Board<T>) which encapsulates the grid state and game rules:(Player<T>) represents player identity and move selection:(UI<T>) controls presentation and human input:(GameEngine<T>) is the state manager,coordinates turn-taking,move validation and win/lose/tie evaluation.
+
+XO
+First we have (XOBoard) which inherits from (bgf::Board<char>) and overrides virtual methods such as update_board,undo_move,is_win,is_draw,clone and get_valid_moves to enforce 3x3 rules,while (XOMinimaxPlayer) inherits from (bgf::Player<char>) and overrides choose_move() using minimax search on cloned boards,and (XOConsoleUI) inherits from (bgf::ConsoleUI<char>) for terminal interaction. And because (Board<T>) and (Player<T>) contain no console I/O and remain decoupled from (UI<T>), both the Console version and the Windows GUI version reuse the exact same (XOBoard), (XOMinimaxPlayer), and (bgf::GameEngine<char>) classes without duplicating or altering game rules.
