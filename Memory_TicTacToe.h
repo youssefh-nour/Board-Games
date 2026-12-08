@@ -11,7 +11,7 @@
 using namespace std;
 using namespace bgf;
 
-// The board class contains the rules of Memory Tic-Tac-Toe.
+// The board class contains the rules of Memory TicTacToe
 class MemoryTicTacToeBoard : public Board<char>
 {
 public:
@@ -25,7 +25,7 @@ public:
     vector<Move<char>> get_valid_moves(char symbol) const override;
 };
 
-// The UI class handles player setup and human input.
+//UI class for player setup and human input
 class MemoryTicTacToeUI : public ConsoleUI<char>
 {
 public:
