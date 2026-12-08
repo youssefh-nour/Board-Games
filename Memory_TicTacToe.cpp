@@ -6,7 +6,7 @@ using namespace std;
 using namespace bgf;
 
 
-// -------------------- BOARD CONSTRUCTOR --------------------
+//Board constructor
 
 MemoryTicTacToeBoard::MemoryTicTacToeBoard()
     : Board<char>(3, 3, ' ')
@@ -14,45 +14,44 @@ MemoryTicTacToeBoard::MemoryTicTacToeBoard()
 }
 
 
-// -------------------- UPDATE BOARD --------------------
+// Update board
 
 bool MemoryTicTacToeBoard::update_board(const Move<char>& move)
 {
-    // Get the row, column, and symbol from the move.
+    // Get the row, column, and symbol from the move
     int x = move.get_x();
     int y = move.get_y();
     char symbol = move.get_symbol();
 
-    // Reject the move if the coordinates are outside the board.
+    // Reject the move if coord. outside board
     if (!in_bounds(x, y))
     {
         return false;
     }
 
-    // Reject the move if the selected cell is already occupied.
+    // Reject the move if the selected cell is occupied
     if (board[x][y] != ' ')
     {
         return false;
     }
 
-    // Place the player's symbol in the selected cell.
+    // Place the player's symbol in selected cell
     board[x][y] = symbol;
 
-    // Increase the number of moves made.
+    // Increase the number of moves made
     n_moves++;
 
     return true;
 }
 
 
-// -------------------- CHECK FOR A WIN --------------------
+//Checking for a win
 
 bool MemoryTicTacToeBoard::is_win(const Player<char>& player) const
 {
-    // Get the symbol belonging to the player.
     char symbol = player.get_symbol();
 
-    // Check all three rows.
+    // Check all three rows
     for (int i = 0; i < 3; i++)
     {
         if (board[i][0] == symbol &&
@@ -63,7 +62,7 @@ bool MemoryTicTacToeBoard::is_win(const Player<char>& player) const
         }
     }
 
-    // Check all three columns.
+    // Check all columns
     for (int j = 0; j < 3; j++)
     {
         if (board[0][j] == symbol &&
@@ -74,7 +73,7 @@ bool MemoryTicTacToeBoard::is_win(const Player<char>& player) const
         }
     }
 
-    // Check the diagonal from top-left to bottom-right.
+    // Check diagonal from top-left to bottom-right
     if (board[0][0] == symbol &&
         board[1][1] == symbol &&
         board[2][2] == symbol)
@@ -82,7 +81,7 @@ bool MemoryTicTacToeBoard::is_win(const Player<char>& player) const
         return true;
     }
 
-    // Check the diagonal from top-right to bottom-left.
+    // Check the diagonal from top-right to bottom-left
     if (board[0][2] == symbol &&
         board[1][1] == symbol &&
         board[2][0] == symbol)
@@ -95,7 +94,7 @@ bool MemoryTicTacToeBoard::is_win(const Player<char>& player) const
 }
 
 
-// -------------------- CHECK FOR A DRAW --------------------
+//Check for a draw
 
 bool MemoryTicTacToeBoard::is_draw(const Player<char>& player) const
 {
@@ -105,7 +104,7 @@ bool MemoryTicTacToeBoard::is_draw(const Player<char>& player) const
 }
 
 
-// -------------------- DISPLAY BOARD --------------------
+// Display board
 
 
 vector<vector<char>> MemoryTicTacToeBoard::get_display_matrix() const
@@ -113,7 +112,7 @@ vector<vector<char>> MemoryTicTacToeBoard::get_display_matrix() const
     // Check whether the board contains a winning line.
     auto has_winning_line = [this](char symbol)
     {
-        // Check rows.
+        // Check rows
         for (int i = 0; i < 3; i++)
         {
             if (board[i][0] == symbol &&
@@ -135,7 +134,7 @@ vector<vector<char>> MemoryTicTacToeBoard::get_display_matrix() const
             }
         }
 
-        // Check diagonals.
+        // Check diagonals
         if (board[0][0] == symbol &&
             board[1][1] == symbol &&
             board[2][2] == symbol)
@@ -153,53 +152,51 @@ vector<vector<char>> MemoryTicTacToeBoard::get_display_matrix() const
         return false;
     };
 
-    // Check whether either player has won.
+    // Check if either player has won
     bool someone_won =
         has_winning_line('X') || has_winning_line('O');
 
-    // Check whether the board is completely full.
+    // Check if board is full
     bool board_full = (n_moves == 9);
 
-    // Reveal the entire board when the game ends.
+    // Reveal the entire board when the game ends, otherwise keep it hidden
     if (someone_won || board_full)
     {
         return board;
     }
-
-    // Otherwise, keep every cell hidden.
     vector<vector<char>> display(3, vector<char>(3, ' '));
 
     return display;
 }
 
-// -------------------- GET VALID MOVES --------------------
+// Get valid moves
 
 vector<Move<char>> MemoryTicTacToeBoard::get_valid_moves(char symbol) const
 {
-    // This vector will contain all currently available moves.
+    // This vector will contain all currently available moves
     vector<Move<char>> moves;
 
-    // Visit every row.
+    // Visit every row
     for (int i = 0; i < 3; i++)
     {
         // Visit every column.
         for (int j = 0; j < 3; j++)
         {
-            // If the cell is empty, it is a valid move.
+            // If the cell is empty, it is valid 
             if (board[i][j] == ' ')
             {
-                // Add that position to the list of valid moves.
+                // Add that position to list of valid moves
                 moves.push_back(Move<char>(i, j, symbol));
             }
         }
     }
 
-    // Return all available moves.
+    // Return all available moves
     return moves;
 }
 
 
-// -------------------- UI CONSTRUCTOR --------------------
+// UI consrtuctor
 
 MemoryTicTacToeUI::MemoryTicTacToeUI()
     : ConsoleUI<char>(3)
@@ -207,15 +204,15 @@ MemoryTicTacToeUI::MemoryTicTacToeUI()
 }
 
 
-// -------------------- SETUP PLAYERS --------------------
+//Setup players
 
 array<shared_ptr<Player<char>>, 2> MemoryTicTacToeUI::setup_players()
 {
-    // This function creates one player at a time.
+    // func. create one player at a time
     auto create_player = [this](const string& label, char symbol)
         -> shared_ptr<Player<char>>
     {
-        // Ask the player for their name.
+        // Ask the player for their name
         string name = prompt_player_name(label);
 
         // Ask whether this player is human or computer-controlled.
@@ -235,17 +232,15 @@ array<shared_ptr<Player<char>>, 2> MemoryTicTacToeUI::setup_players()
             cout << "Invalid choice. Enter 1 or 2: ";
         }
 
-        // Create a random computer player if option 2 was selected.
+        // option 2 -> create random computer. otherwise, normal human
         if (choice == 2)
         {
             return make_shared<RandomPlayer<char>>(name, symbol);
         }
-
-        // Otherwise, create a normal human player.
         return make_shared<Player<char>>(name, symbol, PlayerType::HUMAN);
     };
 
-    // Create both players, assigning X to the first and O to the second.
+    // Create both players, assign X to the first and O to the second
     return {
         create_player("Player 1", 'X'),
         create_player("Player 2", 'O')
@@ -253,24 +248,24 @@ array<shared_ptr<Player<char>>, 2> MemoryTicTacToeUI::setup_players()
 }
 
 
-// -------------------- GET HUMAN MOVE --------------------
+// Get human move
 
 optional<Move<char>> MemoryTicTacToeUI::get_human_move(
     const Player<char>& player)
 {
-    // Variables to store the selected row and column.
+    // row&column variables
     int x, y;
 
-    // Keep asking until valid coordinates are entered.
+    // Keep asking until valid coordinates are entered
     while (true)
     {
         cout << player.get_name() << " (" << player.get_symbol() << ")";
         cout << ", enter row and column (0-2): ";
 
-        // Read the player's coordinates.
+        // Read player coordinates
         if (!(cin >> x >> y))
         {
-            // Handle non-numeric input.
+            // Handle non-numeric input
             cin.clear();
             cin.ignore(numeric_limits<streamsize>::max(), '\n');
 
@@ -286,7 +281,7 @@ optional<Move<char>> MemoryTicTacToeUI::get_human_move(
             continue;
         }
 
-        // Create and return the move using the player's symbol.
+        // Create and return the move using the player symbol
         // The board will separately check whether the cell is occupied.
         return Move<char>(x, y, player.get_symbol());
     }
