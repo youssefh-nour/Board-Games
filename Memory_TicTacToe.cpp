@@ -1,4 +1,5 @@
 #include "Memory_TicTacToe.h"
+#include <algorithm>
 #include <iostream>
 #include <limits>
 
@@ -195,6 +196,122 @@ vector<Move<char>> MemoryTicTacToeBoard::get_valid_moves(char symbol) const
     return moves;
 }
 
+bool MemoryTicTacToeBoard::undo_move(const Move<char>& move)
+{
+    int x = move.get_x();
+    int y = move.get_y();
+
+    if (!in_bounds(x, y) || board[x][y] == ' ')
+    {
+        return false;
+    }
+
+    board[x][y] = ' ';
+    n_moves--;
+    return true;
+}
+
+unique_ptr<Board<char>> MemoryTicTacToeBoard::clone() const
+{
+    return make_unique<MemoryTicTacToeBoard>(*this);
+}
+
+
+// Smart AI player
+
+MemorySmartPlayer::MemorySmartPlayer(string name, char symbol)
+    : Player<char>(name, symbol, PlayerType::AI)
+{
+}
+
+char MemorySmartPlayer::opponent_symbol() const
+{
+    return (symbol == 'X') ? 'O' : 'X';
+}
+
+int MemorySmartPlayer::minimax(Board<char>& sim_board, int depth, bool is_maximizing, int alpha, int beta) const
+{
+    Player<char> self_probe(name, symbol, PlayerType::AI);
+    Player<char> opp_probe("Opponent", opponent_symbol(), PlayerType::HUMAN);
+
+    if (sim_board.is_win(self_probe))
+        return 10 - depth;
+
+    if (sim_board.is_win(opp_probe))
+        return depth - 10;
+
+    if (sim_board.is_draw(self_probe))
+        return 0;
+
+    if (is_maximizing)
+    {
+        int best_score = numeric_limits<int>::min();
+
+        for (const auto& move : sim_board.get_valid_moves(symbol))
+        {
+            sim_board.update_board(move);
+            best_score = max(best_score, minimax(sim_board, depth + 1, false, alpha, beta));
+            sim_board.undo_move(move);
+
+            alpha = max(alpha, best_score);
+            if (beta <= alpha)
+                break;
+        }
+
+        return best_score;
+    }
+    else
+    {
+        int best_score = numeric_limits<int>::max();
+
+        for (const auto& move : sim_board.get_valid_moves(opponent_symbol()))
+        {
+            sim_board.update_board(move);
+            best_score = min(best_score, minimax(sim_board, depth + 1, true, alpha, beta));
+            sim_board.undo_move(move);
+
+            beta = min(beta, best_score);
+            if (beta <= alpha)
+                break;
+        }
+
+        return best_score;
+    }
+}
+
+optional<Move<char>> MemorySmartPlayer::choose_move()
+{
+    const Board<char>* board = get_board_ptr();
+    if (!board)
+        return nullopt;
+
+    unique_ptr<Board<char>> sim_board = board->clone();
+    if (!sim_board)
+        return nullopt;
+
+    vector<Move<char>> candidates = sim_board->get_valid_moves(symbol);
+    if (candidates.empty())
+        return nullopt;
+
+    int best_score = numeric_limits<int>::min();
+    optional<Move<char>> best_move = nullopt;
+
+    for (const auto& move : candidates)
+    {
+        sim_board->update_board(move);
+        int score = minimax(*sim_board, 0, false, numeric_limits<int>::min(), numeric_limits<int>::max());
+        sim_board->undo_move(move);
+
+        if (score > best_score)
+        {
+            best_score = score;
+            best_move = move;
+        }
+    }
+
+    return best_move;
+}
+
 
 // UI consrtuctor
 
@@ -221,21 +338,25 @@ array<shared_ptr<Player<char>>, 2> MemoryTicTacToeUI::setup_players()
         cout << "Choose " << label << " type:\n";
         cout << "1. Human\n";
         cout << "2. Random Computer\n";
+        cout << "3. Smart AI\n";
         cout << "> ";
 
         // Keep asking until the player enters a valid choice.
-        while (!(cin >> choice) || (choice != 1 && choice != 2))
+        while (!(cin >> choice) || (choice < 1 || choice > 3))
         {
             cin.clear();
             cin.ignore(numeric_limits<streamsize>::max(), '\n');
 
-            cout << "Invalid choice. Enter 1 or 2: ";
+            cout << "Invalid choice. Enter 1, 2, or 3: ";
         }
 
-        // option 2 -> create random computer. otherwise, normal human
         if (choice == 2)
         {
             return make_shared<RandomPlayer<char>>(name, symbol);
+        }
+        if (choice == 3)
+        {
+            return make_shared<MemorySmartPlayer>(name, symbol);
         }
         return make_shared<Player<char>>(name, symbol, PlayerType::HUMAN);
     };

@@ -29,6 +29,18 @@ namespace bgf {
         std::unique_ptr<Board<char>> clone() const override;
     };
 
+    class ObstaclesSmartPlayer : public Player<char> {
+    private:
+        char opponent_symbol() const;
+        static bool has_four_in_line(const std::vector<std::vector<char>>& grid, char sym);
+        int evaluate_grid(const std::vector<std::vector<char>>& grid) const;
+
+    public:
+        ObstaclesSmartPlayer(std::string name, char symbol);
+
+        std::optional<Move<char>> choose_move() override;
+    };
+
     class ObstaclesConsoleUI : public ConsoleUI<char> {
     public:
         ObstaclesConsoleUI();

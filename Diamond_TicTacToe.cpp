@@ -1,5 +1,6 @@
 
 #include "Diamond_TicTacToe.h"
+#include <algorithm>
 #include <iostream>
 #include <limits>
 #include <cstdlib>
@@ -165,6 +166,232 @@ vector<Move<char>> DiamondTicTacToeBoard::get_valid_moves(char symbol) const
     return moves;
 }
 
+bool DiamondTicTacToeBoard::undo_move(const Move<char>& move)
+{
+    int row = move.get_x();
+    int col = move.get_y();
+
+    if (!in_bounds(row, col) || !is_valid_cell(row, col) || board[row][col] == ' ')
+        return false;
+
+    board[row][col] = ' ';
+    n_moves--;
+    return true;
+}
+
+unique_ptr<Board<char>> DiamondTicTacToeBoard::clone() const
+{
+    return make_unique<DiamondTicTacToeBoard>(*this);
+}
+
+
+//Smart AI player
+
+DiamondSmartPlayer::DiamondSmartPlayer(string name, char symbol)
+    : Player<char>(name, symbol, PlayerType::AI)
+{
+}
+
+char DiamondSmartPlayer::opponent_symbol() const
+{
+    return (symbol == 'X') ? 'O' : 'X';
+}
+
+int DiamondSmartPlayer::evaluate_board(const Board<char>& sim_board) const
+{
+    char opp = opponent_symbol();
+    int rowDir[] = { 0, 1, 1, 1 };
+    int colDir[] = { 1, 0, 1, -1 };
+
+    auto in_diamond = [](int r, int c)
+    {
+        return r >= 0 && r < 5 && c >= 0 && c < 5 && (abs(r - 2) + abs(c - 2) <= 2);
+    };
+
+    int score = 0;
+
+    if (sim_board.get_cell(2, 2) == symbol)
+        score += 4;
+    else if (sim_board.get_cell(2, 2) == opp)
+        score -= 4;
+
+    bool selfThree[4] = { false, false, false, false };
+    bool selfFour[4] = { false, false, false, false };
+    bool oppThree[4] = { false, false, false, false };
+    bool oppFour[4] = { false, false, false, false };
+
+    for (int row = 0; row < 5; row++)
+    {
+        for (int col = 0; col < 5; col++)
+        {
+            if (!in_diamond(row, col))
+                continue;
+
+            for (int d = 0; d < 4; d++)
+            {
+                // Score 3-cell segments
+                if (in_diamond(row + 2 * rowDir[d], col + 2 * colDir[d]))
+                {
+                    int selfCount = 0;
+                    int oppCount = 0;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        char cell = sim_board.get_cell(row + k * rowDir[d], col + k * colDir[d]);
+                        if (cell == symbol) selfCount++;
+                        else if (cell == opp) oppCount++;
+                    }
+
+                    if (oppCount == 0)
+                    {
+                        if (selfCount == 3) selfThree[d] = true;
+                        else if (selfCount == 2) score += 8;
+                        else if (selfCount == 1) score += 1;
+                    }
+                    else if (selfCount == 0)
+                    {
+                        if (oppCount == 3) oppThree[d] = true;
+                        else if (oppCount == 2) score -= 10;
+                        else if (oppCount == 1) score -= 1;
+                    }
+                }
+
+                // Score 4-cell segments
+                if (in_diamond(row + 3 * rowDir[d], col + 3 * colDir[d]))
+                {
+                    int selfCount = 0;
+                    int oppCount = 0;
+                    for (int k = 0; k < 4; k++)
+                    {
+                        char cell = sim_board.get_cell(row + k * rowDir[d], col + k * colDir[d]);
+                        if (cell == symbol) selfCount++;
+                        else if (cell == opp) oppCount++;
+                    }
+
+                    if (oppCount == 0)
+                    {
+                        if (selfCount == 4) selfFour[d] = true;
+                        else if (selfCount == 3) score += 45;
+                        else if (selfCount == 2) score += 10;
+                        else if (selfCount == 1) score += 2;
+                    }
+                    else if (selfCount == 0)
+                    {
+                        if (oppCount == 4) oppFour[d] = true;
+                        else if (oppCount == 3) score -= 55;
+                        else if (oppCount == 2) score -= 12;
+                        else if (oppCount == 1) score -= 2;
+                    }
+                }
+            }
+        }
+    }
+
+    for (int d = 0; d < 4; d++)
+    {
+        if (selfThree[d]) score += 35;
+        if (selfFour[d]) score += 80;
+        if (oppThree[d]) score -= 40;
+        if (oppFour[d]) score -= 90;
+    }
+
+    return score;
+}
+
+int DiamondSmartPlayer::minimax(Board<char>& sim_board, int depth, int max_depth, bool is_maximizing, int alpha, int beta) const
+{
+    Player<char> self_probe(name, symbol, PlayerType::AI);
+    Player<char> opp_probe("Opponent", opponent_symbol(), PlayerType::HUMAN);
+
+    if (sim_board.is_win(self_probe))
+        return 1000 - depth;
+
+    if (sim_board.is_win(opp_probe))
+        return depth - 1000;
+
+    if (sim_board.is_draw(self_probe))
+        return 0;
+
+    if (depth >= max_depth)
+        return evaluate_board(sim_board);
+
+    if (is_maximizing)
+    {
+        int best_score = numeric_limits<int>::min();
+
+        for (const auto& move : sim_board.get_valid_moves(symbol))
+        {
+            sim_board.update_board(move);
+            best_score = max(best_score, minimax(sim_board, depth + 1, max_depth, false, alpha, beta));
+            sim_board.undo_move(move);
+
+            alpha = max(alpha, best_score);
+            if (beta <= alpha)
+                break;
+        }
+
+        return best_score;
+    }
+    else
+    {
+        int best_score = numeric_limits<int>::max();
+
+        for (const auto& move : sim_board.get_valid_moves(opponent_symbol()))
+        {
+            sim_board.update_board(move);
+            best_score = min(best_score, minimax(sim_board, depth + 1, max_depth, true, alpha, beta));
+            sim_board.undo_move(move);
+
+            beta = min(beta, best_score);
+            if (beta <= alpha)
+                break;
+        }
+
+        return best_score;
+    }
+}
+
+optional<Move<char>> DiamondSmartPlayer::choose_move()
+{
+    const Board<char>* board = get_board_ptr();
+    if (!board)
+        return nullopt;
+
+    unique_ptr<Board<char>> sim_board = board->clone();
+    if (!sim_board)
+        return nullopt;
+
+    vector<Move<char>> candidates = sim_board->get_valid_moves(symbol);
+    if (candidates.empty())
+        return nullopt;
+
+    // Order moves from center outward to improve alpha-beta pruning
+    sort(candidates.begin(), candidates.end(), [](const Move<char>& a, const Move<char>& b)
+    {
+        int da = abs(a.get_x() - 2) + abs(a.get_y() - 2);
+        int db = abs(b.get_x() - 2) + abs(b.get_y() - 2);
+        return da < db;
+    });
+
+    int max_depth = (candidates.size() <= 7) ? 13 : (candidates.size() >= 12 ? 4 : 5);
+    int best_score = numeric_limits<int>::min();
+    optional<Move<char>> best_move = candidates.front();
+
+    for (const auto& move : candidates)
+    {
+        sim_board->update_board(move);
+        int score = minimax(*sim_board, 0, max_depth, false, numeric_limits<int>::min(), numeric_limits<int>::max());
+        sim_board->undo_move(move);
+
+        if (score > best_score)
+        {
+            best_score = score;
+            best_move = move;
+        }
+    }
+
+    return best_move;
+}
+
 
 //User interface
 
@@ -192,13 +419,14 @@ array<shared_ptr<Player<char>>, 2> DiamondTicTacToeUI::setup_players()
         cout << "Choose player type:\n";
         cout << "1. Human\n";
         cout << "2. Random Computer\n";
+        cout << "3. Smart AI\n";
         cout << "Your choice: ";
 
         getline(cin >> ws, type_input);
 
-        while (type_input != "1" && type_input != "2")
+        while (type_input != "1" && type_input != "2" && type_input != "3")
         {
-            cout << "Invalid choice. Enter 1 or 2: ";
+            cout << "Invalid choice. Enter 1, 2, or 3: ";
             getline(cin >> ws, type_input);
         }
 
@@ -206,6 +434,12 @@ array<shared_ptr<Player<char>>, 2> DiamondTicTacToeUI::setup_players()
         {
             players[i] = make_shared<Player<char>>(
                 name, symbol, PlayerType::HUMAN
+            );
+        }
+        else if (type_input == "3")
+        {
+            players[i] = make_shared<DiamondSmartPlayer>(
+                name, symbol
             );
         }
         else

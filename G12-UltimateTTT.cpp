@@ -1,5 +1,7 @@
 #include "G12-UltimateTTT.h"
+#include <algorithm>
 #include <cctype>
+#include <limits>
 
 UltimateTTT_Board::UltimateTTT_Board() : bgf::Board<char>(9, 9, ' ') {
     for (int i = 0; i < 3; i++) {
@@ -173,6 +175,126 @@ std::vector<bgf::Move<char>> UltimateTTT_Board::get_valid_moves(char symbol) con
     return moves;
 }
 
+std::unique_ptr<bgf::Board<char>> UltimateTTT_Board::clone() const {
+    return std::make_unique<UltimateTTT_Board>(*this);
+}
+
+UltimateTTT_SmartPlayer::UltimateTTT_SmartPlayer(std::string name, char symbol)
+    : bgf::Player<char>(std::move(name), symbol, bgf::PlayerType::AI) {}
+
+char UltimateTTT_SmartPlayer::opponent_symbol() const {
+    return (symbol == 'X') ? 'O' : 'X';
+}
+
+int UltimateTTT_SmartPlayer::evaluate_board(const UltimateTTT_Board& sim_board) const {
+    char opp = opponent_symbol();
+    int score = 0;
+
+    static const int lines[8][3][2] = {
+        {{0,0},{0,1},{0,2}}, {{1,0},{1,1},{1,2}}, {{2,0},{2,1},{2,2}},
+        {{0,0},{1,0},{2,0}}, {{0,1},{1,1},{2,1}}, {{0,2},{1,2},{2,2}},
+        {{0,0},{1,1},{2,2}}, {{0,2},{1,1},{2,0}}
+    };
+
+    for (int bx = 0; bx < 3; bx++) {
+        for (int by = 0; by < 3; by++) {
+            char mc = sim_board.get_main_cell(bx, by);
+            int w = (bx == 1 && by == 1) ? 140 : ((bx != 1 && by != 1) ? 110 : 90);
+            if (mc == symbol) score += w;
+            else if (mc == opp) score -= w;
+            else {
+                for (const auto& ln : lines) {
+                    int self_cnt = 0;
+                    int opp_cnt = 0;
+                    for (int k = 0; k < 3; k++) {
+                        char ch = sim_board.get_cell(bx * 3 + ln[k][0], by * 3 + ln[k][1]);
+                        if (ch == symbol) self_cnt++;
+                        else if (ch == opp) opp_cnt++;
+                    }
+                    if (opp_cnt == 0 && self_cnt == 2) score += 12;
+                    else if (self_cnt == 0 && opp_cnt == 2) score -= 14;
+                }
+            }
+        }
+    }
+
+    for (const auto& ln : lines) {
+        int self_cnt = 0;
+        int opp_cnt = 0;
+        for (int k = 0; k < 3; k++) {
+            char ch = sim_board.get_main_cell(ln[k][0], ln[k][1]);
+            if (ch == symbol) self_cnt++;
+            else if (ch == opp) opp_cnt++;
+        }
+        if (opp_cnt == 0 && self_cnt == 2) score += 220;
+        else if (self_cnt == 0 && opp_cnt == 2) score -= 240;
+    }
+
+    if (sim_board.get_next_bx() == -1) {
+        score -= 10;
+    }
+
+    return score;
+}
+
+int UltimateTTT_SmartPlayer::minimax(
+    const UltimateTTT_Board& sim_board, int depth, int max_depth, bool is_maximizing, int alpha, int beta) const {
+    bgf::Player<char> self_probe(name, symbol, bgf::PlayerType::AI);
+    bgf::Player<char> opp_probe("Opponent", opponent_symbol(), bgf::PlayerType::HUMAN);
+
+    if (sim_board.is_win(self_probe)) return 10000 - depth;
+    if (sim_board.is_win(opp_probe)) return depth - 10000;
+    if (sim_board.is_draw(self_probe)) return 0;
+    if (depth >= max_depth) return evaluate_board(sim_board);
+
+    if (is_maximizing) {
+        int best_score = std::numeric_limits<int>::min();
+        for (const auto& move : sim_board.get_valid_moves(symbol)) {
+            UltimateTTT_Board next(sim_board);
+            next.update_board(move);
+            best_score = std::max(best_score, minimax(next, depth + 1, max_depth, false, alpha, beta));
+            alpha = std::max(alpha, best_score);
+            if (beta <= alpha) break;
+        }
+        return best_score;
+    } else {
+        int best_score = std::numeric_limits<int>::max();
+        for (const auto& move : sim_board.get_valid_moves(opponent_symbol())) {
+            UltimateTTT_Board next(sim_board);
+            next.update_board(move);
+            best_score = std::min(best_score, minimax(next, depth + 1, max_depth, true, alpha, beta));
+            beta = std::min(beta, best_score);
+            if (beta <= alpha) break;
+        }
+        return best_score;
+    }
+}
+
+std::optional<bgf::Move<char>> UltimateTTT_SmartPlayer::choose_move() {
+    const UltimateTTT_Board* board = dynamic_cast<const UltimateTTT_Board*>(get_board_ptr());
+    if (!board) return std::nullopt;
+
+    std::vector<bgf::Move<char>> candidates = board->get_valid_moves(symbol);
+    if (candidates.empty()) return std::nullopt;
+
+    int max_depth = (candidates.size() <= 9) ? 3 : 2;
+    int best_score = std::numeric_limits<int>::min();
+    std::optional<bgf::Move<char>> best_move = candidates.front();
+
+    for (const auto& move : candidates) {
+        UltimateTTT_Board next(*board);
+        next.update_board(move);
+        int score = minimax(next, 0, max_depth, false, std::numeric_limits<int>::min(), std::numeric_limits<int>::max());
+
+        if (score > best_score) {
+            best_score = score;
+            best_move = move;
+        }
+    }
+
+    return best_move;
+}
+
 UltimateTTT_UI::UltimateTTT_UI() : bgf::ConsoleUI<char>(2) {}
 
 std::array<std::shared_ptr<bgf::Player<char>>, 2> UltimateTTT_UI::setup_players() {
@@ -186,6 +308,8 @@ std::array<std::shared_ptr<bgf::Player<char>>, 2> UltimateTTT_UI::setup_players(
 
         if (type == bgf::PlayerType::HUMAN) {
             players[i] = std::make_shared<bgf::Player<char>>(name, symbols[i], bgf::PlayerType::HUMAN);
+        } else if (type == bgf::PlayerType::AI) {
+            players[i] = std::make_shared<UltimateTTT_SmartPlayer>(name, symbols[i]);
         } else {
             players[i] = std::make_shared<bgf::RandomPlayer<char>>(name, symbols[i]);
         }

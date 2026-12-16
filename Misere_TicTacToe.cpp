@@ -1,5 +1,6 @@
 
 #include "Misere_TicTacToe.h"
+#include <algorithm>
 #include <iostream>
 #include <limits>
 
@@ -99,6 +100,121 @@ vector<Move<char>> MisereTicTacToeBoard::get_valid_moves(char symbol) const
     return moves;
 }
 
+bool MisereTicTacToeBoard::undo_move(const Move<char>& move)
+{
+    int x = move.get_x();
+    int y = move.get_y();
+
+    if (!in_bounds(x, y) || board[x][y] == ' ')
+        return false;
+
+    board[x][y] = ' ';
+    n_moves--;
+    return true;
+}
+
+unique_ptr<Board<char>> MisereTicTacToeBoard::clone() const
+{
+    return make_unique<MisereTicTacToeBoard>(*this);
+}
+
+
+//Smart AI player
+
+MisereSmartPlayer::MisereSmartPlayer(string name, char symbol)
+    : Player<char>(name, symbol, PlayerType::AI)
+{
+}
+
+char MisereSmartPlayer::opponent_symbol() const
+{
+    return (symbol == 'X') ? 'O' : 'X';
+}
+
+int MisereSmartPlayer::minimax(Board<char>& sim_board, int depth, bool is_maximizing, int alpha, int beta) const
+{
+    Player<char> self_probe(name, symbol, PlayerType::AI);
+    Player<char> opp_probe("Opponent", opponent_symbol(), PlayerType::HUMAN);
+
+    // Completing 3-in-a-row loses in Misere
+    if (sim_board.is_lose(self_probe))
+        return depth - 10;
+
+    if (sim_board.is_lose(opp_probe))
+        return 10 - depth;
+
+    if (sim_board.is_draw(self_probe))
+        return 0;
+
+    if (is_maximizing)
+    {
+        int best_score = numeric_limits<int>::min();
+
+        for (const auto& move : sim_board.get_valid_moves(symbol))
+        {
+            sim_board.update_board(move);
+            best_score = max(best_score, minimax(sim_board, depth + 1, false, alpha, beta));
+            sim_board.undo_move(move);
+
+            alpha = max(alpha, best_score);
+            if (beta <= alpha)
+                break;
+        }
+
+        return best_score;
+    }
+    else
+    {
+        int best_score = numeric_limits<int>::max();
+
+        for (const auto& move : sim_board.get_valid_moves(opponent_symbol()))
+        {
+            sim_board.update_board(move);
+            best_score = min(best_score, minimax(sim_board, depth + 1, true, alpha, beta));
+            sim_board.undo_move(move);
+
+            beta = min(beta, best_score);
+            if (beta <= alpha)
+                break;
+        }
+
+        return best_score;
+    }
+}
+
+optional<Move<char>> MisereSmartPlayer::choose_move()
+{
+    const Board<char>* board = get_board_ptr();
+    if (!board)
+        return nullopt;
+
+    unique_ptr<Board<char>> sim_board = board->clone();
+    if (!sim_board)
+        return nullopt;
+
+    vector<Move<char>> candidates = sim_board->get_valid_moves(symbol);
+    if (candidates.empty())
+        return nullopt;
+
+    int best_score = numeric_limits<int>::min();
+    optional<Move<char>> best_move = nullopt;
+
+    for (const auto& move : candidates)
+    {
+        sim_board->update_board(move);
+        int score = minimax(*sim_board, 0, false, numeric_limits<int>::min(), numeric_limits<int>::max());
+        sim_board->undo_move(move);
+
+        if (score > best_score)
+        {
+            best_score = score;
+            best_move = move;
+        }
+    }
+
+    return best_move;
+}
+
 
 //User Interface
 
@@ -126,13 +242,14 @@ array<shared_ptr<Player<char>>, 2> MisereTicTacToeUI::setup_players()
         cout << "Choose player type:\n";
         cout << "1. Human\n";
         cout << "2. Random Computer\n";
+        cout << "3. Smart AI\n";
         cout << "Your choice: ";
 
         getline(cin >> ws, type_input);
 
-        while (type_input != "1" && type_input != "2")
+        while (type_input != "1" && type_input != "2" && type_input != "3")
         {
-            cout << "Invalid choice. Enter 1 or 2: ";
+            cout << "Invalid choice. Enter 1, 2, or 3: ";
             getline(cin >> ws, type_input);
         }
 
@@ -140,6 +257,12 @@ array<shared_ptr<Player<char>>, 2> MisereTicTacToeUI::setup_players()
         {
             players[i] = make_shared<Player<char>>(
                 name, symbol, PlayerType::HUMAN
+            );
+        }
+        else if (type_input == "3")
+        {
+            players[i] = make_shared<MisereSmartPlayer>(
+                name, symbol
             );
         }
         else

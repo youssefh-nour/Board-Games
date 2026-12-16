@@ -1,5 +1,7 @@
 #include "G1-SUS.h"
+#include <algorithm>
 #include <cctype>
+#include <limits>
 
 SUS_Board::SUS_Board() : bgf::Board<char>(3, 3, ' ') {}
 
@@ -97,6 +99,100 @@ std::vector<bgf::Move<char>> SUS_Board::get_valid_moves(char symbol) const {
     return moves;
 }
 
+bool SUS_Board::undo_move(const bgf::Move<char>& move) {
+    int x = move.get_x();
+    int y = move.get_y();
+
+    if (!in_bounds(x, y) || board[x][y] == ' ') {
+        return false;
+    }
+
+    int before = count_sus();
+    char prev = board[x][y];
+    board[x][y] = ' ';
+    n_moves--;
+    int after = count_sus();
+
+    if (prev == 'S') {
+        score_S -= (before - after);
+    } else {
+        score_U -= (before - after);
+    }
+
+    return true;
+}
+
+std::unique_ptr<bgf::Board<char>> SUS_Board::clone() const {
+    return std::make_unique<SUS_Board>(*this);
+}
+
+SUS_SmartPlayer::SUS_SmartPlayer(std::string name, char symbol)
+    : bgf::Player<char>(std::move(name), symbol, bgf::PlayerType::AI) {}
+
+char SUS_SmartPlayer::opponent_symbol() const {
+    return (symbol == 'S') ? 'U' : 'S';
+}
+
+int SUS_SmartPlayer::minimax(
+    bgf::Board<char>& sim_board, int depth, bool is_maximizing, int alpha, int beta) const {
+    if (sim_board.get_n_moves() >= 9) {
+        const SUS_Board* sus = dynamic_cast<const SUS_Board*>(&sim_board);
+        int diff = sus->get_score(symbol) - sus->get_score(opponent_symbol());
+        if (diff > 0) return 100 + diff - depth;
+        if (diff < 0) return -100 + diff + depth;
+        return 0;
+    }
+
+    if (is_maximizing) {
+        int best_score = std::numeric_limits<int>::min();
+        for (const auto& move : sim_board.get_valid_moves(symbol)) {
+            sim_board.update_board(move);
+            best_score = std::max(best_score, minimax(sim_board, depth + 1, false, alpha, beta));
+            sim_board.undo_move(move);
+            alpha = std::max(alpha, best_score);
+            if (beta <= alpha) break;
+        }
+        return best_score;
+    } else {
+        int best_score = std::numeric_limits<int>::max();
+        for (const auto& move : sim_board.get_valid_moves(opponent_symbol())) {
+            sim_board.update_board(move);
+            best_score = std::min(best_score, minimax(sim_board, depth + 1, true, alpha, beta));
+            sim_board.undo_move(move);
+            beta = std::min(beta, best_score);
+            if (beta <= alpha) break;
+        }
+        return best_score;
+    }
+}
+
+std::optional<bgf::Move<char>> SUS_SmartPlayer::choose_move() {
+    const bgf::Board<char>* board = get_board_ptr();
+    if (!board) return std::nullopt;
+
+    std::unique_ptr<bgf::Board<char>> sim_board = board->clone();
+    if (!sim_board) return std::nullopt;
+
+    std::vector<bgf::Move<char>> candidates = sim_board->get_valid_moves(symbol);
+    if (candidates.empty()) return std::nullopt;
+
+    int best_score = std::numeric_limits<int>::min();
+    std::optional<bgf::Move<char>> best_move = candidates.front();
+
+    for (const auto& move : candidates) {
+        sim_board->update_board(move);
+        int score = minimax(*sim_board, 0, false, std::numeric_limits<int>::min(), std::numeric_limits<int>::max());
+        sim_board->undo_move(move);
+
+        if (score > best_score) {
+            best_score = score;
+            best_move = move;
+        }
+    }
+
+    return best_move;
+}
+
 SUS_UI::SUS_UI() : bgf::ConsoleUI<char>(3) {}
 
 std::array<std::shared_ptr<bgf::Player<char>>, 2> SUS_UI::setup_players() {
@@ -110,6 +206,8 @@ std::array<std::shared_ptr<bgf::Player<char>>, 2> SUS_UI::setup_players() {
 
         if (type == bgf::PlayerType::HUMAN) {
             players[i] = std::make_shared<bgf::Player<char>>(name, symbols[i], bgf::PlayerType::HUMAN);
+        } else if (type == bgf::PlayerType::AI) {
+            players[i] = std::make_shared<SUS_SmartPlayer>(name, symbols[i]);
         } else {
             players[i] = std::make_shared<bgf::RandomPlayer<char>>(name, symbols[i]);
         }

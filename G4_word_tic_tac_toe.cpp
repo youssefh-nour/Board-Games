@@ -101,6 +101,150 @@ vector<Move<char>> G4_Word_tic_tac_toe::get_valid_moves(char /*symbol*/) const {
     return moves;
 }
 
+const unordered_set<string>& G4_Word_tic_tac_toe::get_dictionary() const {
+    return dict;
+}
+
+bool G4_Word_tic_tac_toe::undo_move(const Move<char>& move) {
+    int x = move.get_x();
+    int y = move.get_y();
+    if (!in_bounds(x, y) || board[x][y] == blank) return false;
+    board[x][y] = blank;
+    --n_moves;
+    return true;
+}
+
+unique_ptr<Board<char>> G4_Word_tic_tac_toe::clone() const {
+    return make_unique<G4_Word_tic_tac_toe>(*this);
+}
+
+G4_Word_SmartPlayer::G4_Word_SmartPlayer(string name, char symbol)
+    : Player<char>(move(name), symbol, PlayerType::AI) {}
+
+optional<Move<char>> G4_Word_SmartPlayer::choose_move() {
+    const Board<char>* board = get_board_ptr();
+    if (!board) return nullopt;
+
+    const G4_Word_tic_tac_toe* word_board = dynamic_cast<const G4_Word_tic_tac_toe*>(board);
+    if (!word_board) {
+        auto moves = board->get_valid_moves(symbol);
+        if (moves.empty()) return nullopt;
+        return moves.front();
+    }
+
+    const auto& dict = word_board->get_dictionary();
+    char grid[3][3];
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            grid[i][j] = board->get_cell(i, j);
+        }
+    }
+
+    static const int lines[8][3][2] = {
+        {{0,0},{0,1},{0,2}}, {{1,0},{1,1},{1,2}}, {{2,0},{2,1},{2,2}},
+        {{0,0},{1,0},{2,0}}, {{0,1},{1,1},{2,1}}, {{0,2},{1,2},{2,2}},
+        {{0,0},{1,1},{2,2}}, {{0,2},{1,1},{2,0}}
+    };
+
+    auto has_word = [&]() {
+        for (const auto& ln : lines) {
+            char a = grid[ln[0][0]][ln[0][1]];
+            char b = grid[ln[1][0]][ln[1][1]];
+            char c = grid[ln[2][0]][ln[2][1]];
+            if (a != '.' && b != '.' && c != '.') {
+                string w = { a, b, c };
+                if (dict.count(w) > 0) return true;
+            }
+        }
+        return false;
+    };
+
+    auto count_opp_winning_replies = [&]() {
+        int wins = 0;
+        for (const auto& ln : lines) {
+            int blanks = 0;
+            int blank_idx = -1;
+            for (int k = 0; k < 3; ++k) {
+                if (grid[ln[k][0]][ln[k][1]] == '.') {
+                    ++blanks;
+                    blank_idx = k;
+                }
+            }
+            if (blanks == 1) {
+                string w = {
+                    grid[ln[0][0]][ln[0][1]],
+                    grid[ln[1][0]][ln[1][1]],
+                    grid[ln[2][0]][ln[2][1]]
+                };
+                for (char ch = 'A'; ch <= 'Z'; ++ch) {
+                    w[blank_idx] = ch;
+                    if (dict.count(w) > 0) {
+                        ++wins;
+                        break;
+                    }
+                }
+            }
+        }
+        return wins;
+    };
+
+    auto count_open_patterns = [&]() {
+        int score = 0;
+        for (const auto& ln : lines) {
+            char a = grid[ln[0][0]][ln[0][1]];
+            char b = grid[ln[1][0]][ln[1][1]];
+            char c = grid[ln[2][0]][ln[2][1]];
+            int filled = (a != '.') + (b != '.') + (c != '.');
+            if (filled == 1 || filled == 2) {
+                for (const string& w : dict) {
+                    if ((a == '.' || a == w[0]) &&
+                        (b == '.' || b == w[1]) &&
+                        (c == '.' || c == w[2])) {
+                        score += filled;
+                    }
+                }
+            }
+        }
+        return score;
+    };
+
+    // Immediate winning word
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            if (grid[i][j] != '.') continue;
+            for (char ch = 'A'; ch <= 'Z'; ++ch) {
+                grid[i][j] = ch;
+                if (has_word()) return Move<char>(i, j, ch);
+                grid[i][j] = '.';
+            }
+        }
+    }
+
+    int best_score = numeric_limits<int>::min();
+    optional<Move<char>> best_move = nullopt;
+
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            if (grid[i][j] != '.') continue;
+            for (char ch = 'A'; ch <= 'Z'; ++ch) {
+                grid[i][j] = ch;
+                int opp_wins = count_opp_winning_replies();
+                int score = (opp_wins == 0 ? 10000 : -10000 * opp_wins);
+                score += count_open_patterns();
+                if (i == 1 && j == 1) score += 20;
+                grid[i][j] = '.';
+
+                if (!best_move || score > best_score) {
+                    best_score = score;
+                    best_move = Move<char>(i, j, ch);
+                }
+            }
+        }
+    }
+
+    return best_move;
+}
+
 G4_Word_tic_tac_toe_UI::G4_Word_tic_tac_toe_UI() : ConsoleUI<char>(1) {}
 
 array<shared_ptr<Player<char>>, 2> G4_Word_tic_tac_toe_UI::setup_players() {
@@ -112,6 +256,9 @@ array<shared_ptr<Player<char>>, 2> G4_Word_tic_tac_toe_UI::setup_players() {
     auto make_p = [](const string& name, PlayerType t) -> shared_ptr<Player<char>> {
         if (t == PlayerType::RANDOM) {
             return make_shared<RandomPlayer<char>>(name, 'A');
+        }
+        if (t == PlayerType::AI) {
+            return make_shared<G4_Word_SmartPlayer>(name, 'A');
         }
         return make_shared<Player<char>>(name, 'A', PlayerType::HUMAN);
     };

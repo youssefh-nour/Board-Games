@@ -1,4 +1,5 @@
 #include "NumericalUI.h"
+#include "NumericalBoard.h"
 
 NumericalUI::NumericalUI() : bgf::ConsoleUI<int>(3) {
 }
@@ -15,12 +16,16 @@ std::array<std::shared_ptr<bgf::Player<int>>, 2> NumericalUI::setup_players() {
 
     if (type1 == bgf::PlayerType::RANDOM) {
         p1 = std::make_shared<bgf::RandomPlayer<int>>(name1, 1);
+    } else if (type1 == bgf::PlayerType::AI) {
+        p1 = std::make_shared<NumericalSmartPlayer>(name1, 1);
     } else {
         p1 = std::make_shared<bgf::Player<int>>(name1, 1, bgf::PlayerType::HUMAN);
     }
 
     if (type2 == bgf::PlayerType::RANDOM) {
         p2 = std::make_shared<bgf::RandomPlayer<int>>(name2, 2);
+    } else if (type2 == bgf::PlayerType::AI) {
+        p2 = std::make_shared<NumericalSmartPlayer>(name2, 2);
     } else {
         p2 = std::make_shared<bgf::Player<int>>(name2, 2, bgf::PlayerType::HUMAN);
     }

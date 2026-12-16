@@ -1,5 +1,7 @@
 #include "G11-InfinityTTT.h"
+#include <algorithm>
 #include <cctype>
+#include <limits>
 
 InfinityTTT_Board::InfinityTTT_Board() : bgf::Board<char>(3, 3, ' ') {}
 
@@ -73,6 +75,101 @@ std::vector<bgf::Move<char>> InfinityTTT_Board::get_valid_moves(char symbol) con
     return moves;
 }
 
+std::unique_ptr<bgf::Board<char>> InfinityTTT_Board::clone() const {
+    return std::make_unique<InfinityTTT_Board>(*this);
+}
+
+InfinityTTT_SmartPlayer::InfinityTTT_SmartPlayer(std::string name, char symbol)
+    : bgf::Player<char>(std::move(name), symbol, bgf::PlayerType::AI) {}
+
+char InfinityTTT_SmartPlayer::opponent_symbol() const {
+    return (symbol == 'X') ? 'O' : 'X';
+}
+
+int InfinityTTT_SmartPlayer::evaluate_board(const bgf::Board<char>& sim_board) const {
+    char opp = opponent_symbol();
+    int score = 0;
+
+    if (sim_board.get_cell(1, 1) == symbol) score += 3;
+    else if (sim_board.get_cell(1, 1) == opp) score -= 3;
+
+    static const int lines[8][3][2] = {
+        {{0,0},{0,1},{0,2}}, {{1,0},{1,1},{1,2}}, {{2,0},{2,1},{2,2}},
+        {{0,0},{1,0},{2,0}}, {{0,1},{1,1},{2,1}}, {{0,2},{1,2},{2,2}},
+        {{0,0},{1,1},{2,2}}, {{0,2},{1,1},{2,0}}
+    };
+
+    for (const auto& ln : lines) {
+        int self_cnt = 0;
+        int opp_cnt = 0;
+        for (int k = 0; k < 3; k++) {
+            char ch = sim_board.get_cell(ln[k][0], ln[k][1]);
+            if (ch == symbol) self_cnt++;
+            else if (ch == opp) opp_cnt++;
+        }
+        if (opp_cnt == 0 && self_cnt == 2) score += 12;
+        else if (self_cnt == 0 && opp_cnt == 2) score -= 14;
+    }
+
+    return score;
+}
+
+int InfinityTTT_SmartPlayer::minimax(
+    const bgf::Board<char>& sim_board, int depth, int max_depth, bool is_maximizing, int alpha, int beta) const {
+    bgf::Player<char> self_probe(name, symbol, bgf::PlayerType::AI);
+    bgf::Player<char> opp_probe("Opponent", opponent_symbol(), bgf::PlayerType::HUMAN);
+
+    if (sim_board.is_win(self_probe)) return 100 - depth;
+    if (sim_board.is_win(opp_probe)) return depth - 100;
+    if (depth >= max_depth) return evaluate_board(sim_board);
+
+    if (is_maximizing) {
+        int best_score = std::numeric_limits<int>::min();
+        for (const auto& move : sim_board.get_valid_moves(symbol)) {
+            auto next = sim_board.clone();
+            next->update_board(move);
+            best_score = std::max(best_score, minimax(*next, depth + 1, max_depth, false, alpha, beta));
+            alpha = std::max(alpha, best_score);
+            if (beta <= alpha) break;
+        }
+        return best_score;
+    } else {
+        int best_score = std::numeric_limits<int>::max();
+        for (const auto& move : sim_board.get_valid_moves(opponent_symbol())) {
+            auto next = sim_board.clone();
+            next->update_board(move);
+            best_score = std::min(best_score, minimax(*next, depth + 1, max_depth, true, alpha, beta));
+            beta = std::min(beta, best_score);
+            if (beta <= alpha) break;
+        }
+        return best_score;
+    }
+}
+
+std::optional<bgf::Move<char>> InfinityTTT_SmartPlayer::choose_move() {
+    const bgf::Board<char>* board = get_board_ptr();
+    if (!board) return std::nullopt;
+
+    std::vector<bgf::Move<char>> candidates = board->get_valid_moves(symbol);
+    if (candidates.empty()) return std::nullopt;
+
+    int best_score = std::numeric_limits<int>::min();
+    std::optional<bgf::Move<char>> best_move = candidates.front();
+
+    for (const auto& move : candidates) {
+        auto next = board->clone();
+        next->update_board(move);
+        int score = minimax(*next, 0, 5, false, std::numeric_limits<int>::min(), std::numeric_limits<int>::max());
+
+        if (score > best_score) {
+            best_score = score;
+            best_move = move;
+        }
+    }
+
+    return best_move;
+}
+
 InfinityTTT_UI::InfinityTTT_UI() : bgf::ConsoleUI<char>(3) {}
 
 std::array<std::shared_ptr<bgf::Player<char>>, 2> InfinityTTT_UI::setup_players() {
@@ -86,6 +183,8 @@ std::array<std::shared_ptr<bgf::Player<char>>, 2> InfinityTTT_UI::setup_players(
 
         if (type == bgf::PlayerType::HUMAN) {
             players[i] = std::make_shared<bgf::Player<char>>(name, symbols[i], bgf::PlayerType::HUMAN);
+        } else if (type == bgf::PlayerType::AI) {
+            players[i] = std::make_shared<InfinityTTT_SmartPlayer>(name, symbols[i]);
         } else {
             players[i] = std::make_shared<bgf::RandomPlayer<char>>(name, symbols[i]);
         }

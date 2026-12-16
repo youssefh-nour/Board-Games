@@ -1,4 +1,5 @@
 #include "G8_Pyramid_Tic_Tac_Toe.h"
+#include <algorithm>
 #include <iostream>
 #include <limits>
 
@@ -89,6 +90,85 @@ std::unique_ptr<Board<char>> PyramidBoard::clone() const {
     return std::make_unique<PyramidBoard>(*this);
 }
 
+bool PyramidBoard::undo_move(const Move<char>& move) {
+    int x = move.get_x();
+    int y = move.get_y();
+
+    if (!in_bounds(x, y) || !is_pyramid_cell(x, y) || board[x][y] == blank_symbol) {
+        return false;
+    }
+
+    board[x][y] = blank_symbol;
+    --n_moves;
+    return true;
+}
+
+PyramidSmartPlayer::PyramidSmartPlayer(std::string name, char symbol)
+    : Player<char>(std::move(name), symbol, PlayerType::AI) {}
+
+char PyramidSmartPlayer::opponent_symbol() const {
+    return (symbol == 'X') ? 'O' : 'X';
+}
+
+int PyramidSmartPlayer::minimax(
+    Board<char>& sim_board, int depth, bool is_maximizing, int alpha, int beta) const {
+    Player<char> self_probe(name, symbol, PlayerType::AI);
+    Player<char> opp_probe("Opponent", opponent_symbol(), PlayerType::HUMAN);
+
+    if (sim_board.is_win(self_probe)) return 10 - depth;
+    if (sim_board.is_win(opp_probe)) return depth - 10;
+    if (sim_board.is_draw(self_probe)) return 0;
+
+    if (is_maximizing) {
+        int best_score = std::numeric_limits<int>::min();
+        for (const auto& move : sim_board.get_valid_moves(symbol)) {
+            sim_board.update_board(move);
+            best_score = std::max(best_score, minimax(sim_board, depth + 1, false, alpha, beta));
+            sim_board.undo_move(move);
+            alpha = std::max(alpha, best_score);
+            if (beta <= alpha) break;
+        }
+        return best_score;
+    } else {
+        int best_score = std::numeric_limits<int>::max();
+        for (const auto& move : sim_board.get_valid_moves(opponent_symbol())) {
+            sim_board.update_board(move);
+            best_score = std::min(best_score, minimax(sim_board, depth + 1, true, alpha, beta));
+            sim_board.undo_move(move);
+            beta = std::min(beta, best_score);
+            if (beta <= alpha) break;
+        }
+        return best_score;
+    }
+}
+
+std::optional<Move<char>> PyramidSmartPlayer::choose_move() {
+    const Board<char>* board = get_board_ptr();
+    if (!board) return std::nullopt;
+
+    std::unique_ptr<Board<char>> sim_board = board->clone();
+    if (!sim_board) return std::nullopt;
+
+    std::vector<Move<char>> candidates = sim_board->get_valid_moves(symbol);
+    if (candidates.empty()) return std::nullopt;
+
+    int best_score = std::numeric_limits<int>::min();
+    std::optional<Move<char>> best_move = std::nullopt;
+
+    for (const auto& move : candidates) {
+        sim_board->update_board(move);
+        int score = minimax(*sim_board, 0, false, std::numeric_limits<int>::min(), std::numeric_limits<int>::max());
+        sim_board->undo_move(move);
+
+        if (score > best_score) {
+            best_score = score;
+            best_move = move;
+        }
+    }
+
+    return best_move;
+}
+
 PyramidConsoleUI::PyramidConsoleUI() : ConsoleUI<char>(2) {}
 
 void PyramidConsoleUI::display_board_matrix(const std::vector<std::vector<char>>& matrix) const {
@@ -107,6 +187,7 @@ std::array<std::shared_ptr<Player<char>>, 2> PyramidConsoleUI::setup_players() {
             std::cout << "\nChoose " << label << " type:\n"
                       << "1. Human\n"
                       << "2. Random Computer\n"
+                      << "3. Smart AI\n"
                       << "Enter choice: ";
             int choice;
             if (!(std::cin >> choice)) {
@@ -117,6 +198,7 @@ std::array<std::shared_ptr<Player<char>>, 2> PyramidConsoleUI::setup_players() {
             }
             if (choice == 1) return PlayerType::HUMAN;
             if (choice == 2) return PlayerType::RANDOM;
+            if (choice == 3) return PlayerType::AI;
             std::cout << "Invalid choice. Try again.\n";
         }
     };
@@ -130,6 +212,9 @@ std::array<std::shared_ptr<Player<char>>, 2> PyramidConsoleUI::setup_players() {
     auto make_player = [](const std::string& n, char sym, PlayerType t) -> std::shared_ptr<Player<char>> {
         if (t == PlayerType::RANDOM) {
             return std::make_shared<RandomPlayer<char>>(n, sym);
+        }
+        if (t == PlayerType::AI) {
+            return std::make_shared<PyramidSmartPlayer>(n, sym);
         }
         return std::make_shared<Player<char>>(n, sym, PlayerType::HUMAN);
     };
